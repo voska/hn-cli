@@ -2,7 +2,7 @@ module github.com/voska/hn-cli
 
 go 1.22
 
-toolchain go1.26.11
+toolchain go1.26.12
 
 require github.com/spf13/cobra v1.10.2
 
