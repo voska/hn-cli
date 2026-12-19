@@ -68,10 +68,31 @@ func TestOver(t *testing.T) {
 
 func TestOverInvalidPoints(t *testing.T) {
 	defer rootCmd.SetArgs(nil)
-	for _, points := range []string{"0", "-1", "1.5", "abc", "9999999999999999999999"} {
-		rootCmd.SetArgs([]string{"over", points})
-		if err := Execute(); err == nil || !strings.Contains(err.Error(), "positive integer") {
-			t.Errorf("over %q: want a positive integer error, got %v", points, err)
+	for _, points := range []string{
+		"0", "-1", "1.5", "abc", "9999999999999999999999",
+		"-1.5", "-0.5", "-9223372036854775808", "-1e999",
+	} {
+		for _, name := range []string{"over", "o"} {
+			rootCmd.SetArgs([]string{name, points})
+			if err := Execute(); err == nil || !strings.Contains(err.Error(), "positive integer") {
+				t.Errorf("%s %q: want a positive integer error, got %v", name, points, err)
+			}
+		}
+	}
+}
+
+func TestOverUnknownFlag(t *testing.T) {
+	defer rootCmd.SetArgs(nil)
+	rootCmd.SetArgs([]string{"over", "-x"})
+	if err := Execute(); err == nil || !strings.Contains(err.Error(), "unknown shorthand flag") {
+		t.Errorf("over -x: want an unknown flag error, got %v", err)
+	}
+}
+
+func TestOverHelpWidth(t *testing.T) {
+	for _, line := range strings.Split(overCmd.Long, "\n") {
+		if len(line) > 40 {
+			t.Errorf("help introduction exceeds 40 columns: %q", line)
 		}
 	}
 }
