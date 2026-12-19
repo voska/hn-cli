@@ -15,23 +15,36 @@ func TestOver(t *testing.T) {
 	requests := make(chan *http.Request, 1)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests <- r
-		fmt.Fprint(w, `{"hits":[{"title":"Example","points":200}]}`)
+		fmt.Fprint(w, `{"nbHits":1,"hits":[{"title":"Example","points":500}]}`)
 	}))
 	defer srv.Close()
 	oldClient := hnClient
+	oldFilters := over
 	hnClient = api.NewClient(srv.URL, srv.Client())
 	defer func() {
 		hnClient = oldClient
+		over = oldFilters
 		rootCmd.SetArgs(nil)
 	}()
 
-	start := time.Now().Unix()
-	rootCmd.SetArgs([]string{"over", "200"})
-	if err := Execute(); err != nil {
-		t.Fatal(err)
+	run := func(args ...string) *http.Request {
+		t.Helper()
+		rootCmd.SetArgs(args)
+		if err := Execute(); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case req := <-requests:
+			return req
+		default:
+			t.Fatalf("no request for %v", args)
+			return nil
+		}
 	}
+
+	start := time.Now().Unix()
+	req := run("over", "200")
 	end := time.Now().Unix()
-	req := <-requests
 	q := req.URL.Query()
 	if req.URL.Path != "/search_by_date" || q.Get("tags") != "story" || q.Get("query") != "" {
 		t.Fatalf("want stories ordered by date without a query, got %s", req.URL)
@@ -43,11 +56,8 @@ func TestOver(t *testing.T) {
 		t.Fatalf("want 200+ points in the last 24 hours, got %q", filters)
 	}
 
-	rootCmd.SetArgs([]string{"o", "500", "-n", "7", "--after", "2026-03-01", "--before", "2026-04-01", "--by", "pg", "--tag", "show_hn", "--page", "2"})
-	if err := Execute(); err != nil {
-		t.Fatal(err)
-	}
-	req = <-requests
+	req = run("o", "500", "-n", "7", "--after", "2026-03-01", "--before", "2026-04-01",
+		"--by", "pg", "--tag", "show_hn", "--page", "2")
 	q = req.URL.Query()
 	if req.URL.Path != "/search_by_date" || q.Get("query") != "" || q.Get("hitsPerPage") != "7" ||
 		q.Get("numericFilters") != "created_at_i>1772323200,created_at_i<1775001600,points>=500" ||

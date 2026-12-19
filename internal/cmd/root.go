@@ -135,9 +135,9 @@ browse: hn search --tag show_hn --min-points 100 --sort date`,
 var overCmd = &cobra.Command{
 	Use:     "over POINTS",
 	Aliases: []string{"o"},
-	Short:   "Stories with at least POINTS points, newest first",
-	Long: `Show stories with at least POINTS points, newest first.
-Defaults to the last 24 hours unless you set --after or --before.`,
+	Short:   "List stories by minimum score, newest first",
+	Long: `Show stories that meet or exceed the minimum score, newest first.
+Search the last 24 hours by default. Set --after or --before for a custom range.`,
 	Example: "  hn over 200 -n 10\n  hn o 500 --after 2026-03-01",
 	Args:    cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -167,7 +167,7 @@ func (f *searchFilters) run(opts api.SearchOptions) error {
 	}
 
 	var err error
-	if f.after != "" {
+	if opts.AfterTime == nil {
 		opts.AfterTime, err = parseDate(f.after)
 		if err != nil {
 			return err
