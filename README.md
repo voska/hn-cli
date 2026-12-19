@@ -87,6 +87,12 @@ hn search "Go vs Rust" --comments
 # Recent stories sorted by date
 hn search "WASM" --sort date --after 2026-01-01
 
+# Stories with at least 200 points in the last 24 hours, newest first
+hn over 200 -n 10
+
+# Use --after or --before to replace the 24-hour window
+hn o 500 --after 2026-03-01
+
 # Search one kind of post, or one author
 hn search "database" --tag show_hn
 hn search "scheduling" --by dang --comments
@@ -149,6 +155,7 @@ Uses the [HN Algolia API](https://hn.algolia.com/api/v1/) for search and threads
 | Command | Alias | Description |
 |---------|-------|-------------|
 | `search [query]` | `s` | Search stories or comments |
+| `over <points>` | `o` | Stories at or above a point threshold, newest first |
 | `front` | `f` | Stories in site rank order, from any feed |
 | `read <id>` | `r` | Story or comment with its top comments |
 | `user <username>` | `u` | User profile and karma |

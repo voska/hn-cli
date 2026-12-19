@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -44,7 +45,7 @@ var rootCmd = &cobra.Command{
 func init() {
 	rootCmd.PersistentFlags().BoolVar(&jsonOutput, "json", false, "JSON output")
 
-	rootCmd.AddCommand(searchCmd)
+	rootCmd.AddCommand(searchCmd, overCmd)
 	rootCmd.AddCommand(frontCmd)
 	rootCmd.AddCommand(readCmd)
 	rootCmd.AddCommand(userCmd)
@@ -80,18 +81,22 @@ func client() *api.Client {
 
 // --- search ---
 
-var (
-	searchComments bool
-	searchSort     string
-	searchNum      int
-	searchPage     int
-	searchAfter    string
-	searchBefore   string
-	searchMinPts   int
-	searchTag      string
-	searchBy       string
-	searchURL      bool
-)
+type searchFilters struct {
+	num, page         int
+	after, before     string
+	tag, by           string
+	comments, urlOnly bool
+}
+
+func (f *searchFilters) bind(cmd *cobra.Command) {
+	flags := cmd.Flags()
+	flags.IntVarP(&f.num, "num", "n", 20, "Number of results")
+	flags.IntVar(&f.page, "page", 0, "Result page, starting at 0")
+	flags.StringVar(&f.after, "after", "", "Only results after date (YYYY-MM-DD)")
+	flags.StringVar(&f.before, "before", "", "Only results before date (YYYY-MM-DD)")
+	flags.StringVar(&f.tag, "tag", "", "Only this Algolia tag: show_hn, ask_hn, front_page")
+	flags.StringVar(&f.by, "by", "", "Only this author")
+}
 
 // parseDate reads a YYYY-MM-DD flag value, or returns nil when it is unset.
 func parseDate(value string) (*time.Time, error) {
@@ -105,6 +110,13 @@ func parseDate(value string) (*time.Time, error) {
 	return &t, nil
 }
 
+var (
+	search, over searchFilters
+	searchSort   string
+	searchMinPts int
+	errPoints    = errors.New("points must be a positive integer")
+)
+
 var searchCmd = &cobra.Command{
 	Use:     "search [QUERY]",
 	Aliases: []string{"s"},
@@ -112,66 +124,100 @@ var searchCmd = &cobra.Command{
 	Long: `Search HN stories or comments. The query is optional, so filters alone can
 browse: hn search --tag show_hn --min-points 100 --sort date`,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		query := strings.Join(args, " ")
-
-		tags := []string{"story"}
-		if searchComments {
-			tags = []string{"comment"}
-		}
-		if searchTag != "" {
-			tags = append(tags, searchTag)
-		}
-		if searchBy != "" {
-			tags = append(tags, "author_"+searchBy)
-		}
-
-		after, err := parseDate(searchAfter)
-		if err != nil {
-			return err
-		}
-		before, err := parseDate(searchBefore)
-		if err != nil {
-			return err
-		}
-
-		result, err := client().Search(api.SearchOptions{
-			Query:      query,
-			Tags:       strings.Join(tags, ","),
-			SortByDate: searchSort == "date",
-			NumResults: searchNum,
-			Page:       searchPage,
-			URLOnly:    searchURL,
-			AfterTime:  after,
-			BeforeTime: before,
+		return search.run(api.SearchOptions{
+			Query:      strings.Join(args, " "),
 			MinPoints:  searchMinPts,
+			SortByDate: searchSort == "date",
 		})
-		if err != nil {
-			return err
-		}
-
-		if len(result.Hits) == 0 {
-			return ErrNoResults{}
-		}
-
-		if jsonOutput {
-			return output.JSON(result)
-		}
-		output.FormatSearchResults(os.Stdout, result, searchComments)
-		return nil
 	},
 }
 
+var overCmd = &cobra.Command{
+	Use:     "over POINTS",
+	Aliases: []string{"o"},
+	Short:   "List stories by minimum score, newest first",
+	Long: `List stories with POINTS or more,
+newest first. Search the last 24 hours
+unless you set --after or --before.`,
+	Example: "  hn over 200 -n 10\n  hn o 500 --after 2026-03-01",
+	Args:    cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		points, err := strconv.Atoi(args[0])
+		if err != nil || points <= 0 {
+			return errPoints
+		}
+		opts := api.SearchOptions{MinPoints: points, SortByDate: true}
+		if over.after == "" && over.before == "" {
+			since := time.Now().Add(-24 * time.Hour)
+			opts.AfterTime = &since
+		}
+		return over.run(opts)
+	},
+}
+
+func (f *searchFilters) run(opts api.SearchOptions) error {
+	tags := []string{"story"}
+	if f.comments {
+		tags = []string{"comment"}
+	}
+	if f.tag != "" {
+		tags = append(tags, f.tag)
+	}
+	if f.by != "" {
+		tags = append(tags, "author_"+f.by)
+	}
+
+	var err error
+	if opts.AfterTime == nil {
+		opts.AfterTime, err = parseDate(f.after)
+		if err != nil {
+			return err
+		}
+	}
+	opts.BeforeTime, err = parseDate(f.before)
+	if err != nil {
+		return err
+	}
+
+	opts.Tags = strings.Join(tags, ",")
+	opts.NumResults = f.num
+	opts.Page = f.page
+	opts.URLOnly = f.urlOnly
+	result, err := client().Search(opts)
+	if err != nil {
+		return err
+	}
+
+	if len(result.Hits) == 0 {
+		return ErrNoResults{}
+	}
+
+	if jsonOutput {
+		return output.JSON(result)
+	}
+	output.FormatSearchResults(os.Stdout, result, f.comments)
+	return nil
+}
+
 func init() {
-	searchCmd.Flags().BoolVar(&searchComments, "comments", false, "Search comments instead of stories")
+	search.bind(searchCmd)
+	over.bind(overCmd)
+	searchCmd.Flags().BoolVar(&search.comments, "comments", false, "Search comments instead of stories")
 	searchCmd.Flags().StringVar(&searchSort, "sort", "relevance", "Sort order: relevance or date")
-	searchCmd.Flags().IntVarP(&searchNum, "num", "n", 20, "Number of results")
-	searchCmd.Flags().IntVar(&searchPage, "page", 0, "Result page, starting at 0")
-	searchCmd.Flags().StringVar(&searchAfter, "after", "", "Only results after date (YYYY-MM-DD)")
-	searchCmd.Flags().StringVar(&searchBefore, "before", "", "Only results before date (YYYY-MM-DD)")
-	searchCmd.Flags().StringVar(&searchTag, "tag", "", "Only this Algolia tag: show_hn, ask_hn, front_page")
-	searchCmd.Flags().StringVar(&searchBy, "by", "", "Only this author")
-	searchCmd.Flags().BoolVar(&searchURL, "url", false, "Match the query against story URLs only")
+	searchCmd.Flags().BoolVar(&search.urlOnly, "url", false, "Match the query against story URLs only")
 	searchCmd.Flags().IntVar(&searchMinPts, "min-points", 0, "Minimum points filter")
+
+	// Cobra parses negative numbers as shorthand flags before RunE.
+	overCmd.SetFlagErrorFunc(func(cmd *cobra.Command, err error) error {
+		var flagErr interface{ GetSpecifiedShortnames() string }
+		if errors.As(err, &flagErr) {
+			_, parseErr := strconv.ParseFloat(flagErr.GetSpecifiedShortnames(), 64)
+			if parseErr == nil || errors.Is(parseErr, strconv.ErrRange) {
+				return errPoints
+			}
+		}
+		return err
+	})
 }
 
 // --- front ---
