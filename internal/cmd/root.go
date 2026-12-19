@@ -136,8 +136,9 @@ var overCmd = &cobra.Command{
 	Use:     "over POINTS",
 	Aliases: []string{"o"},
 	Short:   "List stories by minimum score, newest first",
-	Long: `Show stories that meet or exceed the minimum score, newest first.
-Search the last 24 hours by default. Set --after or --before for a custom range.`,
+	Long: `List stories with POINTS or more,
+newest first. Search the last 24 hours
+unless you set --after or --before.`,
 	Example: "  hn over 200 -n 10\n  hn o 500 --after 2026-03-01",
 	Args:    cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -210,7 +211,8 @@ func init() {
 	overCmd.SetFlagErrorFunc(func(cmd *cobra.Command, err error) error {
 		var flagErr interface{ GetSpecifiedShortnames() string }
 		if errors.As(err, &flagErr) {
-			if _, parseErr := strconv.Atoi(flagErr.GetSpecifiedShortnames()); parseErr == nil {
+			_, parseErr := strconv.ParseFloat(flagErr.GetSpecifiedShortnames(), 64)
+			if parseErr == nil || errors.Is(parseErr, strconv.ErrRange) {
 				return errPoints
 			}
 		}
